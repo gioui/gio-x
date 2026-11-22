@@ -37,6 +37,8 @@ var (
 	_FlagDisableLinks     = uint32(0x00100000)
 	_FlagAllowMultiSelect = uint32(0x00000200)
 	_FlagExplorer         = uint32(0x00080000)
+	// Without it, the dialog creates and removes a new file to test the location.
+	_FlagNoTestFileCreate = uint32(0x00010000)
 	// OFN_NOCHANGEDIR and FOS_NOCHANGEDIR have the same value.
 	// Without it, the dialogs can change the process working directory.
 	_NoChangeDir             = uint32(0x00000008)
@@ -103,6 +105,18 @@ func (e *Explorer) listenEvents(evt event.Event) {
 }
 
 func (e *Explorer) exportFile(name string) (io.WriteCloser, error) {
+	path, err := e.saveDialog(name, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.Create(path)
+}
+
+func (e *Explorer) exportPath(name string) (string, error) {
+	return e.saveDialog(name, _FlagNoTestFileCreate)
+}
+
+func (e *Explorer) saveDialog(name string, flags uint32) (string, error) {
 	pathUTF16 := make([]uint16, _FilePathLength)
 	copy(pathUTF16, windows.StringToUTF16(name))
 
@@ -111,20 +125,20 @@ func (e *Explorer) exportFile(name string) (io.WriteCloser, error) {
 		MaxFile:       _FilePathLength,
 		Filter:        buildFilter([]string{filepath.Ext(name)}),
 		FileExtension: uint16(strings.Index(name, filepath.Ext(name))),
-		Flags:         _FlagOverwritePrompt | _NoChangeDir,
+		Flags:         _FlagOverwritePrompt | _NoChangeDir | flags,
 		StructSize:    _OpenFileStructLength,
 	}
 
 	if r, _, _ := _GetSaveFileName.Call(uintptr(unsafe.Pointer(&open))); r == 0 {
-		return nil, ErrUserDecline
+		return "", ErrUserDecline
 	}
 
 	path := windows.UTF16ToString(pathUTF16)
 	if len(path) == 0 {
-		return nil, ErrUserDecline
+		return "", ErrUserDecline
 	}
 
-	return os.Create(path)
+	return path, nil
 }
 
 func (e *Explorer) importFile(extensions ...string) (io.ReadCloser, error) {
